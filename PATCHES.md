@@ -74,8 +74,9 @@ Les actions de patron et de multi-job de l'appli Services
 ## 3. Hébergement des médias : fournisseur « mainframe » (à la place de Fivemanage)
 
 Photos, vidéos, notes vocales, pièces jointes audio, messagerie vocale et
-enregistrements d'appels sont envoyés sur **notre VPS takehost02, `cdn-tk02.auralysrp.net`**
-(vhost nginx WebDAV, espace `/phone/`) et non sur Fivemanage. Tous les envois de
+enregistrements d'appels sont envoyés sur **nos CDN, via `cdn.auralysrp.net`**
+(répartiteur HAProxy du serveur de jeu → nginx WebDAV de cdn-tk02, ou cdn-fh02 si
+tk02 est à terre ; copie complète sur chacun, espace `/phone/`) et non sur Fivemanage. Tous les envois de
 sd-phone passent par `uploader.uploadMedia` : un seul aiguillage suffit.
 
 | Fichier | Nature |
@@ -84,7 +85,7 @@ sd-phone passent par `uploader.uploadMedia` : un seul aiguillage suffit.
 | `server/mainframe_media.lua` | **nouveau** — fournisseur côté Lua (même contrat que `server/photos/qbox.lua` : ticket, rappel unique, délai max 90 s) |
 | `server/mainframe_upload.js` | **nouveau** — transfert en Node : décode le base64, déduit l'extension des **octets** (jamais du type annoncé), nomme `<img\|vid\|aud>/<32 hex>.<ext>` au hasard, `PUT` en Basic auth, borne 25 Mo |
 | `fxmanifest.lua` | **modifié** — 1 ligne : `server/mainframe_upload.js` dans `server_scripts` |
-| `configs/photos.lua` | `Provider = 'mainframe'` ; `cdn-tk02.auralysrp.net` dans `ImportAllowlist` ; `PlayerDailyMB` 2048 → 512 et `ServerDailyMB` 20480 → 4096 (disque du VPS : ~88 Go libres) |
+| `configs/photos.lua` | `Provider = 'mainframe'` ; `cdn.auralysrp.net` (et l'ancien `cdn-tk02.auralysrp.net`) dans `ImportAllowlist` ; `PlayerDailyMB` 2048 → 512 et `ServerDailyMB` 20480 → 4096 (disque de chaque CDN : ~88 Go libres) |
 
 Convars **serveur** (jamais `setr`), même contrat que `mainframe/shared/uploads.lua`,
 dans `image-upload.private.cfg` (ignoré par git) :
@@ -93,15 +94,16 @@ dans `image-upload.private.cfg` (ignoré par git) :
 ne s'enregistre (le message d'origine de sd-phone parle alors de « Fivemanage »,
 ne pas s'y fier).
 
-Côté VPS (mis en place le 2026-09-23, VM réinstallée et nom changé le 2026-11-06 ;
-config nginx versionnée dans esxbase, `services/cdn-tk02/`) :
+Côté CDN (mis en place le 2026-09-23 sur takehost02, haute dispo avec freakhost02
+depuis le 2026-11-28 ; config versionnée dans esxbase, `services/cdn-common/`,
+répartiteur `services/cdn-dispatch/`) :
 
 | | |
 |---|---|
-| Envoi | `PUT https://cdn-tk02.auralysrp.net/upload/phone/(img\|vid\|aud)/<32 hex>.<ext>`, compte dédié `phone` (`/etc/nginx/.htpasswd-phone-upload`), ≤ 25 Mo, anti-rafale 10 r/s (rafale 20) |
-| Lecture | `GET https://cdn-tk02.auralysrp.net/phone/…`, publique, `immutable` 7 j, `noindex`, `Access-Control-Allow-Origin: *` (l'UI charge certaines images en `crossOrigin`), plages d'octets (206) pour la vidéo |
+| Envoi | `PUT https://cdn.auralysrp.net/upload/phone/(img\|vid\|aud)/<32 hex>.<ext>`, compte dédié `phone` (`/etc/nginx/.htpasswd-phone-upload`), ≤ 25 Mo, anti-rafale 10 r/s (rafale 20) |
+| Lecture | `GET https://cdn.auralysrp.net/phone/…` (302 vers un CDN en bonne santé), publique, `immutable` 7 j, `noindex`, `Access-Control-Allow-Origin: *` (l'UI charge certaines images en `crossOrigin`), plages d'octets (206) pour la vidéo |
 | Extensions | `jpg png gif webp webm mp4 m4a ogg mp3 wav` — tout autre nom : 403 |
-| Stockage | `/var/www/phone-media/` — **données personnelles** (photos, voix) : toute purge porte sur ce répertoire seul |
+| Stockage | `/var/www/phone-media/` sur **chaque** CDN — **données personnelles** (photos, voix) : toute purge porte sur ce répertoire seul, sur tous les CDN à la fois (sinon la synchro recopie) |
 
 Vérifié avec `server/mainframe_upload.js` exécuté tel quel sous Node : JPEG et
 WebM acceptés (201) et relus à l'identique, HTML refusé avant envoi, mauvais mot

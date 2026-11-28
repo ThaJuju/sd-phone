@@ -95,9 +95,9 @@ return {
         WindowMinutes = 10,    -- length of the rolling window the next three use
         PlayerMB      = 200,   -- MB one account may upload per window
         PlayerUploads = 120,   -- uploads one account may make per window, whatever their size
-        PlayerDailyMB = 512,   -- [mainframe] 2048 en vanilla ; disque du VPS takehost02. MB one account may upload per day (UTC); survives restarts. 0 = off
+        PlayerDailyMB = 512,   -- [mainframe] 2048 en vanilla ; disque des CDN (copie complète sur chacun). MB one account may upload per day (UTC); survives restarts. 0 = off
         ServerMB      = 3072,  -- MB the WHOLE server may upload per window, however many players. 0 = off
-        ServerDailyMB = 4096,  -- [mainframe] 20480 en vanilla ; disque du VPS takehost02. MB the WHOLE server may upload per day (UTC); survives restarts. 0 = off
+        ServerDailyMB = 4096,  -- [mainframe] 20480 en vanilla ; disque des CDN (copie complète sur chacun). MB the WHOLE server may upload per day (UTC); survives restarts. 0 = off
     },
 
     -- Logs each capture upload to the server console: the size, the slice count, how long it
@@ -131,7 +131,8 @@ return {
         '*.imgur.com',
         '*.discordapp.com', '*.discordapp.net', -- note: Discord attachment links expire after roughly a day
         '*.fivemanage.com',
-        'cdn-tk02.auralysrp.net', -- [mainframe] notre hébergement de médias (VPS takehost02)
+        'cdn.auralysrp.net', -- [mainframe] nos médias (répartiteur → cdn-tk02 / cdn-fh02, haute dispo)
+        'cdn-tk02.auralysrp.net', -- [mainframe] ancienne adresse des médias, encore servie (URL déjà en base)
         '*.ibb.co',
         '*.postimg.cc',
         '*.gyazo.com',
