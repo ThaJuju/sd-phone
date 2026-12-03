@@ -13,7 +13,7 @@ import { PromptDialog } from '@/ui/PromptDialog';
 import { EmptyState } from '@/ui/EmptyState';
 import { NavBar } from '@/ui/NavBar';
 import { HOMES, DEV_CAPS, type Home, type HomesCaps, type KeyHolder } from './data';
-import { t } from '@/i18n';
+import { getLocaleTag, t } from '@/i18n';
 import { Pill } from '@/ui/Pill';
 import { StatusBarSpacer } from '@/ui/StatusBarSpacer';
 
@@ -43,6 +43,16 @@ export function Homes({ onClose: _onClose }: { onClose: () => void }) {
         refetch();
     }, [refetch]));
     const homes = list?.homes ?? (isFiveM ? [] : HOMES);
+    const pluralProperties = t('homes.properties', 'properties');
+    const fewProperties = t('homes.propertiesFew', 'properties');
+    const propertyForm = fewProperties !== 'properties'
+        ? new Intl.PluralRules(getLocaleTag()).select(homes.length)
+        : homes.length === 1 ? 'one' : 'other';
+    const propertyLabel = propertyForm === 'one'
+        ? t('homes.property', 'property')
+        : propertyForm === 'few' && fewProperties !== 'properties'
+            ? fewProperties
+            : pluralProperties;
 
     const open = homes.find(h => h.id === openId) ?? null;
 
@@ -65,7 +75,7 @@ export function Homes({ onClose: _onClose }: { onClose: () => void }) {
 
             <div className="px-5 pb-2 pt-1">
                 <h1 className="text-[32px] font-bold tracking-tight text-black dark:text-white">{t('homes.title','Homes')}</h1>
-                <p className="mt-1 text-[18px] font-medium text-ios-gray">{homes.length} {homes.length === 1 ? t('homes.property','property') : t('homes.properties','properties')}</p>
+                <p className="mt-1 text-[18px] font-medium text-ios-gray">{homes.length} {propertyLabel}</p>
             </div>
 
             {loading && homes.length === 0 ? null : homes.length === 0 ? (
@@ -141,7 +151,7 @@ function HomeDetail({ h, caps, onBack, animateIn = true }: { h: Home; caps: Home
         if (!caps.keyList || !isFiveM) return;
         fetchNui<Envelope<void> & { holders?: KeyHolder[] }>('sd-phone:homes:keyHolders', { id: h.id })
             .then(r => { if (r?.success && Array.isArray(r.holders)) setHolders(r.holders); })
-            .catch(() => { /* keep current */ });
+            .catch(() => {});
     };
 
     const setWaypoint = () => { if (h.coords) void fetchNui('sd-phone:homes:waypoint', h.coords); };
@@ -159,7 +169,7 @@ function HomeDetail({ h, caps, onBack, animateIn = true }: { h: Home; caps: Home
         if (!isFiveM) { setHolders(prev => [...prev, { id: target, name: `Player ${target}` }]); return; }
         apiCall<void>('sd-phone:homes:giveKey', { id: h.id, target })
             .then(r => { if (r.success) refreshHolders(); })
-            .catch(() => { /* no-op */ });
+            .catch(() => {});
     };
 
     const removeHolder = (holder: KeyHolder) => {
@@ -170,7 +180,7 @@ function HomeDetail({ h, caps, onBack, animateIn = true }: { h: Home; caps: Home
                 if (caps.keyList) refreshHolders();
                 else setHolders(prev => prev.filter(k => k.id !== holder.id));
             })
-            .catch(() => { /* no-op */ });
+            .catch(() => {});
     };
 
     return (

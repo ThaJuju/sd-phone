@@ -1,10 +1,10 @@
 # sd-phone — modifications maison
 
-Base : **sd-phone v1.0.9** (<https://github.com/Samuels-Development/sd-phone>, GPL-3.0).
+Base : **sd-phone v1.1.3** (<https://github.com/Samuels-Development/sd-phone>, GPL-3.0).
 Importée en v1.0.3 (commit « Téléphone : import de sd-phone v1.0.3 et sd-phone-props
 (vanilla) »), puis mise à jour en v1.0.4 le 2026-09-24, en v1.0.5 le 2026-09-25 et en
 v1.0.6 le 2026-10-11, puis en v1.0.9 le 2026-10-31 (première mise à jour par fusion
-git dans le fork).
+git dans le fork) et en v1.1.3 le 2026-12-03.
 
 **Depuis le 2026-10-31, la ressource vit dans un fork** :
 <https://github.com/ThaJuju/sd-phone>, branche **`auralys`** (tag amont + nos commits).
@@ -66,6 +66,7 @@ terminal) qui ne peut pas exister quand l'appli est coupée.
 | `configs/voice.lua` | `RecordNearbyVoices = false` | RGPD : en vanilla, une vidéo ou un live enregistre le micro des joueurs alentour sans leur accord, et l'audio transite par Cloudflare |
 | `server.cfg` (esxbase) | `set sd_phone_qbphonecompat false` | v1.0.9 : la couche qb-phone est inutile sous ESX ; active, elle crée `phone_invoices`, importe ces factures dans le Wallet et ouvre des net events hors de la garde du § 1 |
 | `configs/payphone.lua` | `Debug = false` | logs de debug en production |
+| `configs/cases.lua` | `Enabled = false` | v1.1.x : coques et boutiques (« Digital Den », PNJ + blips) qui vendent aussi les téléphones (`configs/phonestore.lua`, inerte quand les coques sont coupées). Aucun item `phone_case` ni des nouveaux coloris (`phone_gold`, `phone_fold_*`…) dans ox_inventory, et la vente d'objets passe par `mainframe/shops`. À réactiver seulement après avoir déclaré les items |
 
 Les actions de patron et de multi-job de l'appli Services
 (`services:hire`, `fire`, `switchJob`, `deposit`, `withdraw`…) sont en plus
@@ -85,14 +86,14 @@ sd-phone passent par `uploader.uploadMedia` : un seul aiguillage suffit.
 | `server/mainframe_media.lua` | **nouveau** — fournisseur côté Lua (même contrat que `server/photos/qbox.lua` : ticket, rappel unique, délai max 90 s) |
 | `server/mainframe_upload.js` | **nouveau** — transfert en Node : décode le base64, déduit l'extension des **octets** (jamais du type annoncé), nomme `<img\|vid\|aud>/<32 hex>.<ext>` au hasard, `PUT` en Basic auth, borne 25 Mo |
 | `fxmanifest.lua` | **modifié** — 1 ligne : `server/mainframe_upload.js` dans `server_scripts` |
+| `server/photos/init.lua` | **modifié** (v1.1.x) — entrée `mainframe` dans la table des fournisseurs de l'avertissement de démarrage : sans elle, l'avertissement « clé absente » plantait sur une valeur nil |
 | `configs/photos.lua` | `Provider = 'mainframe'` ; `cdn.auralysrp.net` (et l'ancien `cdn-tk02.auralysrp.net`) dans `ImportAllowlist` ; `PlayerDailyMB` 2048 → 512 et `ServerDailyMB` 20480 → 4096 (disque de chaque CDN : ~88 Go libres) |
 
 Convars **serveur** (jamais `setr`), même contrat que `mainframe/shared/uploads.lua`,
 dans `image-upload.private.cfg` (ignoré par git) :
 `phone_image_upload_url`, `phone_image_public_url`, `phone_image_upload_user`,
-`phone_image_upload_password`. Absentes : un avertissement au démarrage, et rien
-ne s'enregistre (le message d'origine de sd-phone parle alors de « Fivemanage »,
-ne pas s'y fier).
+`phone_image_upload_password`. Absentes : un avertissement au démarrage (« no mainframe media key set »), et rien
+ne s'enregistre.
 
 Côté CDN (mis en place le 2026-09-23 sur takehost02, haute dispo avec freakhost02
 depuis le 2026-11-28 ; config versionnée dans esxbase, `services/cdn-common/`,
@@ -401,6 +402,18 @@ sur ESX (ce n'est qu'un identifiant technique).
   d'après ce que sd-phone a lui-même publié. Ne jamais écrire ces clés depuis
   une autre ressource : sd-phone ne verrait pas le changement et pourrait
   sauter sa propre écriture suivante.
+
+- **Données mobiles et SIM (v1.1.3)** : en mode `device`, un téléphone sans SIM
+  n'a plus de données cellulaires (Wi-Fi seulement). Avec `BuiltInNumbers = true`
+  (§ 9), chaque téléphone reçoit son eSIM à la première utilisation : rien ne change
+  ici. Repasser `BuiltInNumbers` à `false` sans item SIM couperait les données.
+- **Mises en ligne des jeux (v1.1.x)** : échecs, puissance 4, bataille navale et Wordle
+  en ligne acceptent une mise d'argent entre joueurs (`configs/games.lua`,
+  `MaxWager = 50000`, 0 pour couper), résultat décidé côté serveur.
+- **Mots de passe Wi-Fi (v1.1.x)** : sortis de `configs/wifi.lua` (envoyé aux clients)
+  vers `configs/server/wifi.lua` (serveur seul).
+- **Restauration de sauvegarde cloud (v1.1.x)** : une par personnage toutes les
+  10 minutes (`Backup.RestoreCooldown`), sans argent ni objets.
 
 ## Procédure de mise à jour
 

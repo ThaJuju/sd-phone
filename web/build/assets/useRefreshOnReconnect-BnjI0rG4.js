@@ -1,0 +1,1 @@
+import{gu as e,pu as t,w as n}from"./index-lPDKPS1Y.js";var r=e(t(),1);function i(e){let t=n(e=>e.data),i=(0,r.useRef)(t);(0,r.useEffect)(()=>{t&&!i.current&&e(),i.current=t},[t,e])}export{i as t};

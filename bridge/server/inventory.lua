@@ -33,10 +33,19 @@ local CD = 'codem-inventory'
 ---@type string|nil Detected inventory resource; nil routes every chooser to the framework paths.
 local active = inventoryId.name
 
+---@type string ai-core, whose inventory layer forwards to whichever inventory an AI Core server runs.
+local LAYER = 'ai-core'
+---@type boolean True on AI Core: every item call goes through ai-core's layer, never an inventory
+---directly, so it keeps working when the owner swaps ai-inventory for another one.
+local ON_LAYER = framework.aicore == true
+
 ---Pick the inventory backend's AddItem implementation once at module load. Dedicated backends
 ---return their own success signal; framework paths cover the rest; with no backend, always false.
 ---@return fun(source: number, item: string, count: number, metadata?: table): boolean
 local function chooseAdd()
+    if ON_LAYER then
+        return function(src, item, count, metadata) return exports[LAYER]:AddItem(src, item, count, metadata) == true end
+    end
     if active == OX then
         return function(src, item, count, metadata) return exports[OX]:AddItem(src, item, count, metadata) end
     end
@@ -96,6 +105,7 @@ inventory.add = chooseAdd()
 ---Every path answers 0, never nil, when the player or item can't be resolved.
 ---@return fun(source: number, item: string): number
 local function chooseCount()
+    if ON_LAYER then return function(src, item) return exports[LAYER]:GetItemCount(src, item) or 0 end end
     if active == OX then
         return function(src, item)
             local items = exports[OX]:Search(src, 'slots', item)
@@ -136,6 +146,93 @@ end
 ---@type fun(source: number, item: string): number Backend item-count reader, bound once at load.
 inventory.count = chooseCount()
 
+---QBCore PlayerData.items, shared by the qb-family backends (qb-inventory / ps / lj keep the
+---player object's items table authoritative) and the slot API below.
+---@param src number player server id
+---@return table<any, any>|nil items
+local function qbItems(src)
+    local p = player_mod.get(src)
+    local items = p and p.PlayerData and p.PlayerData.items
+    return type(items) == 'table' and items or nil
+end
+
+---Adds up the stacks of every wanted item in one inventory listing. Rows carry `count` on ox-style
+---backends and `amount` on qb-style ones; anything that is not a row is skipped.
+---@param rows any inventory listing (array or slot-keyed table)
+---@param names string[] wanted item names
+---@return table<string, number> counts every wanted name, 0 when not held
+local function tally(rows, names)
+    local out = {}
+    for i = 1, #names do out[names[i]] = 0 end
+    if type(rows) ~= 'table' then return out end
+    for _, row in pairs(rows) do
+        if type(row) == 'table' then
+            local held = out[row.name]
+            if held then out[row.name] = held + (tonumber(row.count or row.amount) or 0) end
+        end
+    end
+    return out
+end
+
+---Pick the backend's many-items count once at module load: one inventory read for a whole list of
+---item names, where the backend has a way to list a player's items or search several at once.
+---Backends with neither fall back to one `count` per name.
+---@return fun(source: number, names: string[]): table<string, number>
+local function chooseCountMany()
+    local function each(src, names)
+        local out = {}
+        for i = 1, #names do out[names[i]] = inventory.count(src, names[i]) end
+        return out
+    end
+
+    if ON_LAYER then return function(src, names) return tally(exports[LAYER]:GetItems(src), names) end end
+    if active == OX then
+        return function(src, names)
+            if #names == 1 then return each(src, names) end
+            local found = exports[OX]:Search(src, 'count', names)
+            local out = {}
+            for i = 1, #names do
+                local name = names[i]
+                local n = type(found) == 'table' and (found[name] or found[name:lower()]) or 0
+                out[name] = tonumber(n) or 0
+            end
+            return out
+        end
+    end
+    if active == QS or active == QSP then
+        local res = active
+        return function(src, names) return tally(exports[res]:GetInventory(src), names) end
+    end
+    if active == OG then
+        return function(src, names)
+            local snapshot = exports[OG]:GetPlayerInventory(src)
+            local rows = type(snapshot) == 'table' and (snapshot.inventory or snapshot.items or snapshot) or nil
+            return tally(rows, names)
+        end
+    end
+    if active == CD then
+        return function(src, names)
+            local cid = player_mod.getRealIdentifier(src)
+            if not cid then return tally(nil, names) end
+            return tally(exports[CD]:GetInventory(cid, src), names)
+        end
+    end
+    if active == ONE or active == TG or active == JK then return each end
+    if active == QB then return function(src, names) return tally(qbItems(src), names) end end
+
+    if framework.name == 'esx' then
+        return function(src, names)
+            local p = player_mod.get(src)
+            return tally(p and p.getInventory() or nil, names)
+        end
+    end
+    if framework.qb then return function(src, names) return tally(qbItems(src), names) end end
+    return each
+end
+
+---@type fun(source: number, names: string[]): table<string, number> Many-items count reader, bound once at load.
+inventory.countMany = chooseCountMany()
+
 ---Predicate form of `count`: true when the player has at least `amount` of `item` (default 1).
 ---Fails closed on a nil item name.
 ---@param source number
@@ -151,6 +248,9 @@ end
 ---report their own result; the ESX path verifies the held count first; with no backend, always false.
 ---@return fun(source: number, item: string, count: number, metadata?: table): boolean
 local function chooseRemove()
+    if ON_LAYER then
+        return function(src, item, count, metadata) return exports[LAYER]:RemoveItem(src, item, count, metadata) == true end
+    end
     if active == OX then
         return function(src, item, count, metadata) return exports[OX]:RemoveItem(src, item, count, metadata) end
     end
@@ -209,6 +309,9 @@ inventory.remove = chooseRemove()
 ---weight maths, and with no backend the answer is always false.
 ---@return fun(source: number, item: string, count: number, slot?: any): boolean
 local function chooseCanCarry()
+    if ON_LAYER then
+        return function(src, item, count) return exports[LAYER]:CanCarryItem(src, item, count) == true end
+    end
     if active == CD then
         return function() return true end
     end
@@ -263,6 +366,11 @@ inventory.canCarry = chooseCanCarry()
 ---per-item export ('phone' -> 'usePhone'); with no path at all, registration errors at boot.
 ---@return fun(item: string, cb: fun(source: number, item?: any, inv?: table, slot?: any, data?: any)): nil
 local function chooseRegisterUsable()
+    -- ai-core keeps the registration itself and hands it to whichever inventory is active, so it
+    -- survives an inventory restart. The handler gets (source, { name, slot, count, metadata }).
+    if ON_LAYER then
+        return function(item, cb) return exports[LAYER]:RegisterUsableItem(item, cb) end
+    end
     if active == OX then
         return function(item, cb)
             local exportName = 'use' .. item:gsub('^%l', string.upper)
@@ -306,6 +414,12 @@ inventory.registerUsable = chooseRegisterUsable()
 ---table, then to the raw key.
 ---@return fun(itemName: string): string|nil
 local function chooseLabel()
+    if ON_LAYER then
+        return function(itemName)
+            local ok, def = pcall(exports[LAYER].GetItemDefinition, exports[LAYER], itemName)
+            return (ok and type(def) == 'table') and def.label or itemName
+        end
+    end
     if active == OX or active == TG then
         return function(itemName)
             local ok, item = pcall(exports[active].Items, exports[active], itemName)
@@ -387,6 +501,7 @@ local QBCORE = 'qb-core'
 ---slot-metadata path exists (plain ESX inventory).
 ---@return string|nil
 local function slotBackend()
+    if ON_LAYER then return LAYER end
     if slotLatched then return slotLatched end
     for _, name in ipairs(LATCHING) do
         if GetResourceState(name) == 'started' then
@@ -422,16 +537,6 @@ end
 ---@return number|string|nil
 local function coerceSlot(slot)
     return tonumber(slot) or (type(slot) == 'string' and slot ~= '' and slot or nil)
-end
-
----QBCore PlayerData.items scan shared by the qb-family backends (qb-inventory / ps / lj keep
----the player object's items table authoritative).
----@param src number player server id
----@return table<any, any>|nil items
-local function qbItems(src)
-    local p = player_mod.get(src)
-    local items = p and p.PlayerData and p.PlayerData.items
-    return type(items) == 'table' and items or nil
 end
 
 ---Per-backend slot-API implementations. Each entry may provide:
@@ -742,6 +847,40 @@ SLOT_BACKENDS[ONE] = {
     removeFromSlot = function(src, item, slot, count)
         local ok = exports[ONE]:RemoveItem(src, item, count or 1, nil, slot)
         return ok == true
+    end,
+}
+
+---Every slot a player holds that `match` accepts, read from ai-core's GetItems list (the layer has
+---no per-item search or single-slot getter).
+---@param src number player server id
+---@param match fun(row: table): boolean
+---@return SlotEntry[]
+local function layerSlots(src, match)
+    local out = {}
+    local rows = exports[LAYER]:GetItems(src)
+    if type(rows) ~= 'table' then return out end
+    for _, row in ipairs(rows) do
+        if type(row) == 'table' and match(row) then
+            out[#out + 1] = slotEntry(row.slot, row.name, row.count, row.metadata)
+        end
+    end
+    return out
+end
+
+-- ai-core's inventory layer (AI Core): a bare server id addresses the player's inventory, whatever
+-- inventory the server runs. No containers, and SetItemMetadata replaces the slot's table outright.
+SLOT_BACKENDS[LAYER] = {
+    search = function(src, item)
+        return layerSlots(src, function(row) return row.name == item end)
+    end,
+    get = function(src, slot)
+        return layerSlots(src, function(row) return row.slot == slot end)[1]
+    end,
+    setMetadata = function(src, slot, metadata)
+        return exports[LAYER]:SetItemMetadata(src, slot, metadata) == true
+    end,
+    removeFromSlot = function(src, item, slot, count)
+        return exports[LAYER]:RemoveItem(src, item, count or 1, nil, slot) == true
     end,
 }
 

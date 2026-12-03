@@ -1,0 +1,1 @@
+import{gu as e,pu as t,vr as n,zi as r}from"./index-lPDKPS1Y.js";var i=e(t(),1);function a(e){let t=n();(0,i.useEffect)(()=>{if(t&&e!=null)return r.getState().setStatusLightOverride(e),()=>r.getState().setStatusLightOverride(null)},[t,e])}export{a as t};

@@ -106,7 +106,6 @@ export function NoteEditor({
         images: cur.images,
         updatedAt: new Date().toISOString(),
       });
-      // Mount-only: refs hold the latest values, so the closure staleness is intentional.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     },
     [],
@@ -369,7 +368,11 @@ export function NoteEditor({
           message={t(
             "notes.removeAttachmentBody",
             "This {kind} will be removed from the note.",
-            { kind: pendingRemove.kind },
+            {
+              kind: pendingRemove.kind === "photo"
+                ? t("notes.attachmentPhoto", "photo")
+                : t("notes.attachmentDrawing", "drawing"),
+            },
           )}
           confirmLabel={t("notes.remove", "Remove")}
           cancelLabel={t("notes.cancel", "Cancel")}

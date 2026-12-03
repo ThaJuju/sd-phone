@@ -6,8 +6,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-import { t } from '@/i18n';
+import { pluralSuffix, t } from '@/i18n';
 import { useSessionState, clearSessionState } from '@/hooks/useSessionState';
+import { useAsyncData } from '@/hooks/useAsyncData';
 import { useTheme } from '@/stores/themeStore';
 import { useDidEnter } from '@/hooks/useDidEnter';
 import { Scrubber } from '@/ui/Scrubber';
@@ -233,7 +234,7 @@ export function Music({ onClose: _onClose }: { onClose: () => void }) {
                             key={f.id}
                             art={<FolderArt folder={f} size={56} />}
                             title={f.name}
-                            subtitle={t('music.playlistSongCount', 'Playlist · {count} song{plural}', { count: f.trackIds.length, plural: f.trackIds.length === 1 ? '' : 's' })}
+                            subtitle={t('music.playlistSongCount', 'Playlist · {count} song{plural}', { count: f.trackIds.length, plural: pluralSuffix(f.trackIds.length) })}
                             onPress={() => push({ kind: 'playlist', id: f.id })}
                             divider={i < folders.length - 1}
                             action={f.trackIds.length > 0 ? <ShareBtn onShare={() => setSharing({ kind: 'playlist', folder: f })} label={t('music.shareName', 'Share {name}', { name: f.name })} /> : undefined}
@@ -285,7 +286,7 @@ export function Music({ onClose: _onClose }: { onClose: () => void }) {
                             {artistHits.map((a, i) => (
                                 <ListRow key={a.name} onPress={() => push({ kind: 'artist', name: a.name })} divider={i < artistHits.length - 1}
                                     art={<Cover track={a.tracks[0]} size={48} rounded={24} />}
-                                    title={a.name} subtitle={t('music.songCount', '{count} song{plural}', { count: a.tracks.length, plural: a.tracks.length === 1 ? '' : 's' })} />
+                                    title={a.name} subtitle={t('music.songCount', '{count} song{plural}', { count: a.tracks.length, plural: pluralSuffix(a.tracks.length) })} />
                             ))}
 
                             {albumHits.length > 0 && <SectionLabel>{t('music.albums', 'Albums')}</SectionLabel>}
@@ -320,7 +321,7 @@ export function Music({ onClose: _onClose }: { onClose: () => void }) {
                         ) : artists.map((a, i) => (
                             <ListRow key={a.name} onPress={() => push({ kind: 'artist', name: a.name })} divider={i < artists.length - 1}
                                 art={<Cover track={a.tracks[0]} size={52} rounded={26} />}
-                                title={a.name} subtitle={t('music.songCount', '{count} song{plural}', { count: a.tracks.length, plural: a.tracks.length === 1 ? '' : 's' })} />
+                                title={a.name} subtitle={t('music.songCount', '{count} song{plural}', { count: a.tracks.length, plural: pluralSuffix(a.tracks.length) })} />
                         ))}
                     </div>
                 </>
@@ -338,7 +339,7 @@ export function Music({ onClose: _onClose }: { onClose: () => void }) {
                             <ListRow key={f.id}
                                 art={<FolderArt folder={f} size={52} rounded={10} />}
                                 title={f.name}
-                                subtitle={t('music.playlistSongCount', 'Playlist · {count} song{plural}', { count: f.trackIds.length, plural: f.trackIds.length === 1 ? '' : 's' })}
+                                subtitle={t('music.playlistSongCount', 'Playlist · {count} song{plural}', { count: f.trackIds.length, plural: pluralSuffix(f.trackIds.length) })}
                                 onPress={() => push({ kind: 'playlist', id: f.id })}
                                 divider={i < folders.length - 1}
                                 action={f.trackIds.length > 0 ? <ShareBtn onShare={() => setSharing({ kind: 'playlist', folder: f })} label={t('music.shareName', 'Share {name}', { name: f.name })} /> : undefined}
@@ -448,7 +449,7 @@ export function Music({ onClose: _onClose }: { onClose: () => void }) {
                             ) : (
                                 <h1 dir="auto" className="truncate text-[30px] font-bold leading-tight tracking-ios-display">{folder.name}</h1>
                             )}
-                            <p className="text-[16px] text-ios-gray">{t('music.songCount', '{count} song{plural}', { count: folderTracks.length, plural: folderTracks.length === 1 ? '' : 's' })}</p>
+                            <p className="text-[16px] text-ios-gray">{t('music.songCount', '{count} song{plural}', { count: folderTracks.length, plural: pluralSuffix(folderTracks.length) })}</p>
                         </div>
                     </div>
                     <div className="flex gap-2 px-4 pb-2">
@@ -1055,18 +1056,12 @@ function AddForm({ onAdd, onClose, backLabel }: { onAdd: (url: string, title: st
 function AllowlistSheet({ onPick, onClose }: { onPick: (url: string) => void; onClose: () => void }) {
     const ids = useMemo(() => (youtubeCurated() ? allowedVideoIds() : []), []);
     const hosted = useMemo(() => allowedTrackList(), []);
-    const [titles, setTitles] = useState<Record<string, string>>({});
-
-    useEffect(() => {
-        let cancelled = false;
-        void Promise.all(ids.map(id =>
+    const { data: titles } = useAsyncData(
+        () => Promise.all(ids.map(id =>
             fetchYouTubeMeta(youtubeWatchUrl(id)).then(meta => [id, meta.title] as const),
-        )).then(pairs => {
-            if (cancelled) return;
-            setTitles(Object.fromEntries(pairs.filter(([, title]) => !!title)));
-        });
-        return () => { cancelled = true; };
-    }, [ids]);
+        )).then(pairs => Object.fromEntries(pairs.filter(([, title]) => !!title))),
+        [ids],
+    );
 
     return (
         <Sheet onClose={onClose} top={130} className="bg-base text-black dark:text-white font-sf">
@@ -1113,7 +1108,7 @@ function AllowlistSheet({ onPick, onClose }: { onPick: (url: string) => void; on
                                 <img src={youtubeThumb(id)} alt="" loading="lazy"
                                     className="h-[52px] w-[92px] shrink-0 rounded-[7px] bg-black/10 object-cover dark:bg-white/10" />
                                 <span className="min-w-0 flex-1 truncate text-[18px] font-semibold">
-                                    {titles[id] ?? t('music.gettingTitle', 'Getting title…')}
+                                    {titles?.[id] ?? t('music.gettingTitle', 'Getting title…')}
                                 </span>
                                 <Plus className="h-5 w-5 shrink-0 text-ios-blue" />
                             </button>

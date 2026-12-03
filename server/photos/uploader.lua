@@ -6,6 +6,9 @@ local qbox = require 'server.photos.qbox'
 -- PATCH MAISON (mainframe) : fournisseur « mainframe » (notre hébergement). Voir PATCHES.md.
 local mfmedia = require 'server.mainframe_media'
 
+---@type table FiveMesh CDN provider (server.photos.fivemesh): the server-side base64 JSON route.
+local fivemesh = require 'server.photos.fivemesh'
+
 ---@type table Media URL ledger (server.media.ledger): records every URL this server hosts, so a
 ---presigned-upload claim can tell a fresh object from one that already belongs to another app.
 local ledger = require 'server.media.ledger'
@@ -44,13 +47,14 @@ function uploader.mediaKey()
     return mediaKey()
 end
 
----Which CDN this server uploads to. Anything other than 'qbox' stays on Fivemanage, so a typo
+---Which CDN this server uploads to. Unknown values stay on Fivemanage, so a typo
 ---never silently sends media somewhere the owner did not choose.
----@return 'fivemanage'|'qbox'
+---@return 'fivemanage'|'qbox'|'fivemesh'
 function uploader.provider()
-    local wanted = tostring(PHOTOS.Provider or 'fivemanage'):lower()
-    if wanted == 'mainframe' then return 'mainframe' end -- PATCH MAISON (mainframe)
-    return wanted == 'qbox' and 'qbox' or 'fivemanage'
+    local provider = tostring(PHOTOS.Provider or 'fivemanage'):lower()
+    if provider == 'mainframe' then return 'mainframe' end -- PATCH MAISON (mainframe)
+    if provider == 'qbox' or provider == 'fivemesh' then return provider end
+    return 'fivemanage'
 end
 
 ---True when the active provider has a token set. Read at boot so a server missing its key is
@@ -59,6 +63,7 @@ end
 function uploader.configured()
     if uploader.provider() == 'mainframe' then return mfmedia.configured() end -- PATCH MAISON (mainframe)
     if uploader.provider() == 'qbox' then return qbox.configured() end
+    if uploader.provider() == 'fivemesh' then return fivemesh.configured() end
     return mediaKey() ~= ''
 end
 
@@ -162,6 +167,10 @@ function uploader.uploadMedia(base64Image, filename, cb)
     end
     if uploader.provider() == 'qbox' then
         qbox.uploadMedia(base64Image, filename, recorded)
+        return
+    end
+    if uploader.provider() == 'fivemesh' then
+        fivemesh.uploadMedia(base64Image, filename, recorded)
         return
     end
     uploadFivemanage(base64Image, filename, recorded)

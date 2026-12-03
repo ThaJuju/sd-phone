@@ -2,6 +2,8 @@
 local framework = require 'bridge.shared.framework'
 ---@type table Shared server helpers (server.util): digits + index bootstrap.
 local util = require 'server.util'
+---@type table|nil AI Core helpers (bridge.server.aicore): names and search; nil on every other framework.
+local aicore = framework.aicore and require 'bridge.server.aicore' or nil
 
 ---@type table Store module; the table returned at end of file.
 local store = {}
@@ -75,6 +77,7 @@ function store.namesFor(cids)
         if c and c ~= '' and not seen[c] then seen[c] = true; list[#list + 1] = c end
     end
     if #list == 0 then return {} end
+    if aicore then return aicore.names(list) end
     local placeholders = ('?,'):rep(#list):sub(1, -2)
 
     local out = {}
@@ -107,12 +110,19 @@ function store.namesFor(cids)
     return out
 end
 
----Finds citizenids whose character name matches a LIKE pattern in the framework's own table.
+---Finds citizenids whose character name matches a LIKE pattern in the framework's own table. AI
+---Core is asked through SearchCharacters with the raw text instead, which matches first and last
+---name prefixes.
 ---@param like string SQL LIKE pattern (already escaped/wrapped by the caller)
 ---@param limit integer maximum rows
+---@param text string the raw search text
 ---@return string[] cids
-function store.searchByName(like, limit)
+function store.searchByName(like, limit, text)
     local out = {}
+    if aicore then
+        for _, c in ipairs((aicore.search(text, limit))) do out[#out + 1] = c.citizenid end
+        return out
+    end
     pcall(function()
         if framework.name == 'qb' then
             local rows = MySQL.query.await([[
@@ -161,7 +171,8 @@ end
 ---@param query string raw search text (>= 2 chars, enforced by the caller)
 ---@param limit integer page size
 ---@param offset integer merged rows to skip (previous pages)
----@return table[] hits { citizenid, matchedOn }, integer|nil nextOffset
+---@return table[] hits rows carrying citizenid and matchedOn
+---@return integer|nil nextOffset
 function store.searchPlayers(query, limit, offset)
     local like   = '%' .. escapeLike(query) .. '%'
     local digits = util.digits(query)
@@ -205,7 +216,7 @@ function store.searchPlayers(query, limit, offset)
     ]], { like, depth }) or {}
     for _, r in ipairs(accountRows) do add(r.citizenid, ('%s:%s'):format(r.app, r.username)) end
 
-    for _, cid in ipairs(store.searchByName(like, depth)) do add(cid, 'name') end
+    for _, cid in ipairs(store.searchByName(like, depth, query)) do add(cid, 'name') end
 
     local out = {}
     for i = offset + 1, math.min(#order, offset + limit) do
@@ -219,7 +230,8 @@ end
 ---Players page's default listing. Keyset-paginated on (newest device row, citizenid). Read-only.
 ---@param cursor string|nil opaque "ts:cid" cursor from the previous page
 ---@param limit integer page size (already clamped)
----@return table[] hits { citizenid, matchedOn }, string|nil nextCursor
+---@return table[] hits rows carrying citizenid and matchedOn
+---@return string|nil nextCursor
 function store.listRecentPlayers(cursor, limit)
     local ts, cid
     if type(cursor) == 'string' and cursor ~= '' then
